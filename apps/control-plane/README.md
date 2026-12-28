@@ -10,9 +10,16 @@ no Vercel, Blob, Connect, scheduler, credential, or target-site dependency.
   `CRON_SECRET` bearer check.
 - A read-only GitHub REST collector handles bounded pagination and turns API
   responses into portable facts before handing them to the core.
-- Every enabled repository is scanned with a rolling 7-day window by default.
-  A repeated or overlapping run is safe because this phase only collects and
-  drafts in memory; it has no GitHub or website write capability.
+- The observer uses the enabled entries in `src/policy/repositories.ts` and
+  scans a rolling 7-day window by default. A merged pull request accounts for
+  its merge SHA and commits in that window so that its members are not also
+  treated as standalone work.
+- A successful quiet run is distinct from a partial or total outage. When
+  every source fails, the observer reports `failed` without an observation
+  timestamp. If some sources succeed, it reports `degraded` and keeps their
+  observations.
+- A repeated or overlapping run collects and drafts in memory. It has no
+  GitHub or website write capability.
 - Model drafting is opt-in (`NOW_BUILDING_DRAFT_ENABLED=1`) and not wired into
   the route yet. Default deployments therefore do **not** make model calls.
 - A small, private, sanitized health record is the only proposed durable

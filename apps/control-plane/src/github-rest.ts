@@ -22,6 +22,7 @@ type GitHubCommit = {
   commit: { message: string; committer?: { date?: string } };
 };
 type GitHubCommitDetail = GitHubCommit & { files?: { filename: string }[] };
+type ObservationWindow = { start: string; end: string };
 type GitHubRelease = {
   tag_name: string;
   name: string | null;
@@ -30,6 +31,13 @@ type GitHubRelease = {
 
 function title(message: string): string {
   return message.split("\n", 1)[0]?.trim() || "Untitled GitHub activity";
+}
+function inWindow(
+  timestamp: string | null | undefined,
+  window: ObservationWindow,
+) {
+  const time = Date.parse(timestamp ?? "");
+  return time >= Date.parse(window.start) && time <= Date.parse(window.end);
 }
 function assertResponse(response: Response, resource: string): Response {
   if (response.ok) return response;
@@ -55,11 +63,11 @@ export class GitHubRestCollector {
   ) {}
   async listEvents(
     repository: `${string}/${string}`,
-    window: { start: string; end: string },
+    window: ObservationWindow,
   ): Promise<readonly ActivityEvent[]> {
     const pulls = await this.listPulls(repository, window);
     const [commits, releases] = await Promise.all([
-      this.listCommits(repository, window, pulls.mergeCommitShas),
+      this.listCommits(repository, window, pulls.coveredCommitShas),
       this.listReleases(repository, window),
     ]);
     return [...pulls.events, ...commits, ...releases].sort(
@@ -99,24 +107,36 @@ export class GitHubRestCollector {
   }
   private async listPulls(
     repository: `${string}/${string}`,
-    window: { start: string; end: string },
+    window: ObservationWindow,
   ) {
     const pulls = await this.pages<GitHubPull>(
       `/repos/${repository}/pulls?state=closed&sort=updated&direction=desc&per_page=100`,
     );
-    const events = await Promise.all(
+    const mergedInWindow = pulls.filter((pull) =>
+      inWindow(pull.merged_at, window),
+    );
+    const coveredCommitShas = new Set(
       pulls
-        .filter(
-          (pull) =>
-            pull.merged_at &&
-            pull.merged_at >= window.start &&
-            pull.merged_at <= window.end,
-        )
-        .map(async (pull) => {
-          const files = await this.pages<{ filename: string }>(
-            `/repos/${repository}/pulls/${pull.number}/files?per_page=100`,
+        .filter((pull) => pull.merged_at)
+        .map((pull) => pull.merge_commit_sha)
+        .filter((sha): sha is string => Boolean(sha)),
+    );
+    const merged = await Promise.all(
+      mergedInWindow.map(async (pull) => {
+        const path = `/repos/${repository}/pulls/${pull.number}`;
+        const [files, commits] = await Promise.all([
+          this.pages<{ filename: string }>(`${path}/files?per_page=100`),
+          this.pages<{ sha: string }>(`${path}/commits?per_page=100`),
+        ]);
+        // GitHub caps this endpoint at 250. A capped result cannot prove all
+        // member commits were covered, so leave the source unobserved.
+        if (commits.length >= 250) {
+          throw new Error(
+            `GitHub pull commit listing reached its limit for ${path}`,
           );
-          return normalizePull({
+        }
+        return {
+          event: normalizePull({
             repository,
             number: pull.number,
             title: pull.title,
@@ -125,23 +145,20 @@ export class GitHubRestCollector {
               ...new Set(files.map((file) => familyFromPath(file.filename))),
             ],
             labels: pull.labels?.map((label) => label.name) ?? [],
-          });
-        }),
+          }),
+          commits,
+        };
+      }),
     );
-    return {
-      events,
-      mergeCommitShas: new Set(
-        pulls
-          .filter((pull) => pull.merged_at)
-          .map((pull) => pull.merge_commit_sha)
-          .filter((sha): sha is string => Boolean(sha)),
-      ),
-    };
+    for (const pull of merged) {
+      for (const commit of pull.commits) coveredCommitShas.add(commit.sha);
+    }
+    return { events: merged.map((pull) => pull.event), coveredCommitShas };
   }
   private async listCommits(
     repository: `${string}/${string}`,
-    window: { start: string; end: string },
-    mergedPullCommitShas: ReadonlySet<string>,
+    window: ObservationWindow,
+    coveredCommitShas: ReadonlySet<string>,
   ) {
     const commits = await this.pages<GitHubCommit>(
       `/repos/${repository}/commits?since=${encodeURIComponent(window.start)}&until=${encodeURIComponent(window.end)}&per_page=100`,
@@ -150,8 +167,8 @@ export class GitHubRestCollector {
       commits
         .filter(
           (commit) =>
-            commit.commit.committer?.date &&
-            !mergedPullCommitShas.has(commit.sha),
+            inWindow(commit.commit.committer?.date, window) &&
+            !coveredCommitShas.has(commit.sha),
         )
         .map(async (commit) => {
           const detail = await this.json<GitHubCommitDetail>(
@@ -175,18 +192,13 @@ export class GitHubRestCollector {
   }
   private async listReleases(
     repository: `${string}/${string}`,
-    window: { start: string; end: string },
+    window: ObservationWindow,
   ) {
     const releases = await this.pages<GitHubRelease>(
       `/repos/${repository}/releases?per_page=100`,
     );
     return releases
-      .filter(
-        (release) =>
-          release.published_at &&
-          release.published_at >= window.start &&
-          release.published_at <= window.end,
-      )
+      .filter((release) => inWindow(release.published_at, window))
       .map((release) =>
         normalizeRelease({
           repository,
