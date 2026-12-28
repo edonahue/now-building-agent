@@ -33,13 +33,17 @@ no Vercel, Blob, Connect, scheduler, credential, or target-site dependency.
 1. Create a separate Vercel project with **Root Directory** set to
    `apps/control-plane` and Application Preset set to **Other**. The root
    portable package is not a Vercel application and must not be deployed.
+   Include the parent source files in the build. The configured install command
+   installs both lockfiles because the functions import the shared TypeScript
+   core and that core resolves its dependencies from the repository root.
 2. Connect a **private** Vercel Blob store. The included adapter uses
    `@vercel/blob` with managed OIDC; do not pass or persist a Blob token in
    application code.
 3. Configure a Vercel Connect GitHub connector named
    `now-building-readonly` with read access only to the four allowlisted public
    repositories. The included adapter requests a short-lived token per run;
-   never add a PAT fallback.
+   grant Contents and Pull requests read access. The observer requests an
+   ephemeral credential once per reconciliation. Keep this connector read-only.
 4. Create one Healthchecks.io daily monitor with a 24-hour period and six-hour
    grace. Set its secret ping URL only as `HEALTHCHECKS_PING_URL`.
 5. Set `CRON_SECRET` and `NOW_BUILDING_HEALTH_SECRET` as different Vercel
