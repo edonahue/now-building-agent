@@ -43,13 +43,19 @@ export class HealthchecksReporter implements HealthcheckReporter {
     await this.ping("fail", runId);
   }
   private async ping(suffix: "start" | "success" | "fail", runId: string) {
-    const response = await this.request(`${this.pingUrl}/${suffix}`, {
+    const url = new URL(this.pingUrl);
+    url.pathname = url.pathname.replace(/\/+$/, "");
+    if (suffix !== "success") url.pathname += `/${suffix}`;
+    const response = await this.request(url, {
       method: "POST",
       headers: { "x-now-building-run": runId },
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok)
+    // Healthchecks can return HTTP 200 with an error message for an unknown check.
+    if (!response.ok || (await response.text()).trim() !== "OK")
       throw new Error(
-        `Healthchecks ${suffix} ping failed with HTTP ${response.status}`,
+        `Healthchecks ${suffix} ping was not acknowledged (HTTP ${response.status})`,
       );
   }
 }
