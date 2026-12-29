@@ -5,21 +5,17 @@ describe("Healthchecks reporter", () => {
   const pingUrl = "https://hc-ping.example/check/";
 
   it("posts start and failure to their suffixes and success to the base URL", async () => {
-    const request = vi.fn(
-      async (_url: URL, _init: RequestInit) => new Response("OK\n"),
-    );
-    const reporter = new HealthchecksReporter(pingUrl, request as typeof fetch);
+    const request = vi.fn<typeof fetch>(async () => new Response("OK\n"));
+    const reporter = new HealthchecksReporter(pingUrl, request);
 
     await reporter.start("trial");
     await reporter.success("trial");
     await reporter.fail("trial");
 
-    expect(request.mock.calls.map(([url]) => url.pathname)).toEqual([
-      "/check/start",
-      "/check",
-      "/check/fail",
-    ]);
-    expect(request.mock.calls.map(([, init]) => init.method)).toEqual([
+    expect(
+      request.mock.calls.map(([url]) => new URL(String(url)).pathname),
+    ).toEqual(["/check/start", "/check", "/check/fail"]);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual([
       "POST",
       "POST",
       "POST",
