@@ -54,6 +54,14 @@ Until items 2–4 are complete, the configured platform SDKs fail closed.
 Nothing is silently downgraded to a long-lived GitHub credential or public
 health endpoint.
 
+## Hosted preview trial
+
+Link the read-only GitHub connector and set the two bearer secrets for
+Preview. Send an authenticated `POST /api/cron/daily` to a Preview deployment.
+It returns counts and per-source outcomes, using an in-memory heartbeat and no
+external monitor. Preview GET requests never start a trial. The Production
+cron continues to require Blob and Healthchecks.
+
 ## Required runtime configuration
 
 | Name                         | Purpose                                   |
