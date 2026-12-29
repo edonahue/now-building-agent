@@ -13,7 +13,7 @@ import {
 
 const noPing = async () => {};
 
-export default async function handler(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   const config = runtimeConfig();
   if (!authorized(request, config.cronSecret))
     return new Response("Unauthorized", { status: 401 });
@@ -57,3 +57,5 @@ export default async function handler(request: Request): Promise<Response> {
     { headers: { "cache-control": "no-store" } },
   );
 }
+
+export default { fetch: handleRequest };

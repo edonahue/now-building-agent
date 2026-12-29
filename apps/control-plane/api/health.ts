@@ -2,7 +2,7 @@ import { authorized, runtimeConfig } from "../src/config.js";
 import { VercelBlobHealthStore } from "../src/health.js";
 import { VercelPrivateBlobClient } from "../src/vercel-adapters.js";
 
-export default async function handler(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   const config = runtimeConfig();
   if (!authorized(request, config.healthSecret))
     return new Response("Unauthorized", { status: 401 });
@@ -13,3 +13,5 @@ export default async function handler(request: Request): Promise<Response> {
     headers: { "cache-control": "no-store" },
   });
 }
+
+export default { fetch: handleRequest };

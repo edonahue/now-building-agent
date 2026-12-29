@@ -28,13 +28,15 @@ describe("hosted observer trial", () => {
       return Response.json([]);
     });
     vi.stubGlobal("fetch", request);
-    expect((await handler(new Request(url, { method: "POST" }))).status).toBe(
-      401,
+    expect(
+      (await handler.fetch(new Request(url, { method: "POST" }))).status,
+    ).toBe(401);
+    expect((await handler.fetch(new Request(url, { headers }))).status).toBe(
+      405,
     );
-    expect((await handler(new Request(url, { headers }))).status).toBe(405);
     expect(request).not.toHaveBeenCalled();
 
-    const response = await handler(
+    const response = await handler.fetch(
       new Request(url, { method: "POST", headers }),
     );
     expect(response.status).toBe(200);
@@ -49,6 +51,8 @@ describe("hosted observer trial", () => {
 
   it("continues to require the production monitor", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    expect((await handler(new Request(url, { headers }))).status).toBe(503);
+    expect((await handler.fetch(new Request(url, { headers }))).status).toBe(
+      503,
+    );
   });
 });
