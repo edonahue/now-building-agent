@@ -10,9 +10,16 @@ no Vercel, Blob, Connect, scheduler, credential, or target-site dependency.
   `CRON_SECRET` bearer check.
 - A read-only GitHub REST collector handles bounded pagination and turns API
   responses into portable facts before handing them to the core.
-- Every enabled repository is scanned with a rolling 7-day window by default.
-  A repeated or overlapping run is safe because this phase only collects and
-  drafts in memory; it has no GitHub or website write capability.
+- The observer uses the enabled entries in `src/policy/repositories.ts` and
+  scans a rolling 7-day window by default. A merged pull request accounts for
+  its merge SHA and commits in that window so that its members are not also
+  treated as standalone work.
+- A successful quiet run is distinct from a partial or total outage. When
+  every source fails, the observer reports `failed` without an observation
+  timestamp. If some sources succeed, it reports `degraded` and keeps their
+  observations.
+- A repeated or overlapping run collects and drafts in memory. It has no
+  GitHub or website write capability.
 - Model drafting is opt-in (`NOW_BUILDING_DRAFT_ENABLED=1`) and not wired into
   the route yet. Default deployments therefore do **not** make model calls.
 - A small, private, sanitized health record is the only proposed durable
@@ -26,13 +33,17 @@ no Vercel, Blob, Connect, scheduler, credential, or target-site dependency.
 1. Create a separate Vercel project with **Root Directory** set to
    `apps/control-plane` and Application Preset set to **Other**. The root
    portable package is not a Vercel application and must not be deployed.
+   Include the parent source files in the build. The configured install command
+   installs both lockfiles because the functions import the shared TypeScript
+   core and that core resolves its dependencies from the repository root.
 2. Connect a **private** Vercel Blob store. The included adapter uses
    `@vercel/blob` with managed OIDC; do not pass or persist a Blob token in
    application code.
 3. Configure a Vercel Connect GitHub connector named
    `now-building-readonly` with read access only to the four allowlisted public
    repositories. The included adapter requests a short-lived token per run;
-   never add a PAT fallback.
+   grant Contents and Pull requests read access. The observer requests an
+   ephemeral credential once per reconciliation. Keep this connector read-only.
 4. Create one Healthchecks.io daily monitor with a 24-hour period and six-hour
    grace. Set its secret ping URL only as `HEALTHCHECKS_PING_URL`.
 5. Set `CRON_SECRET` and `NOW_BUILDING_HEALTH_SECRET` as different Vercel
@@ -42,6 +53,14 @@ no Vercel, Blob, Connect, scheduler, credential, or target-site dependency.
 Until items 2–4 are complete, the configured platform SDKs fail closed.
 Nothing is silently downgraded to a long-lived GitHub credential or public
 health endpoint.
+
+## Hosted preview trial
+
+Link the read-only GitHub connector and set the two bearer secrets for
+Preview. Send an authenticated `POST /api/cron/daily` to a Preview deployment.
+It returns counts and per-source outcomes, using an in-memory heartbeat and no
+external monitor. Preview GET requests never start a trial. The Production
+cron continues to require Blob and Healthchecks.
 
 ## Required runtime configuration
 

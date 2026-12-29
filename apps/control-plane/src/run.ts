@@ -3,6 +3,7 @@ import {
   clusterEvents,
   isEnabledRepository,
   prepareSemanticInput,
+  repositoryPolicies,
   type ActivityEvent,
   type ModelProvider,
   type SiteReadyDraft,
@@ -30,14 +31,9 @@ export interface DailyRunOptions {
   /** Undefined is the safe default: collection is still useful, model drafting is off. */
   readonly model?: ModelProvider;
 }
-const repositories = [
-  "edonahue/charted-currents",
-  "edonahue/networked-players",
-  "edonahue/pirate-arcade-web",
-  "edonahue/erich-lab",
-].filter((repository) =>
-  isEnabledRepository(repository),
-) as `${string}/${string}`[];
+const repositories = repositoryPolicies
+  .map((policy) => policy.repository)
+  .filter((repository) => isEnabledRepository(repository));
 
 function runId(now: Date): string {
   return `daily-${now.toISOString().replace(/[:.]/g, "-")}`;
@@ -102,11 +98,14 @@ export async function runDaily(options: DailyRunOptions): Promise<RunResult> {
         const result = await draft(input, options.model);
         if (result.draft) drafts.push(result.draft);
       }
-    const succeeded: HealthState = {
+    const someObserved = failedRepositories.length < repositories.length;
+    const completed: HealthState = {
       ...running,
       status:
         failedRepositories.length > 0
-          ? "degraded"
+          ? someObserved
+            ? "degraded"
+            : "failed"
           : candidates.length > 0
             ? "healthy_candidates"
             : "healthy_noop",
@@ -114,14 +113,14 @@ export async function runDaily(options: DailyRunOptions): Promise<RunResult> {
       eventCount: events.length,
       candidateCount: candidates.length,
       draftCount: drafts.length,
-      observedThrough: now.toISOString(),
+      ...(someObserved ? { observedThrough: now.toISOString() } : {}),
       repositoryResults,
       ...(failedRepositories.length ? { failedRepositories } : {}),
     };
-    await options.healthStore.put(succeeded);
-    if (succeeded.status === "degraded") await options.healthchecks.fail(id);
+    await options.healthStore.put(completed);
+    if (failedRepositories.length) await options.healthchecks.fail(id);
     else await options.healthchecks.success(id);
-    return { state: succeeded, events, drafts };
+    return { state: completed, events, drafts };
   } catch (error) {
     const failed = failureState(running, error);
     await options.healthStore.put(failed);

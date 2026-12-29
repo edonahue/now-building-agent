@@ -1,29 +1,34 @@
 import { get, put } from "@vercel/blob";
 import { getToken } from "@vercel/connect";
+import {
+  isEnabledRepository,
+  repositoryPolicies,
+} from "../../../src/policy/repositories.js";
 import type { GitHubTokenProvider } from "./contracts.js";
 import type { PrivateBlobClient } from "./health.js";
 
 const connector = "github/now-building-readonly";
-const repositories = [
-  "edonahue/charted-currents",
-  "edonahue/networked-players",
-  "edonahue/pirate-arcade-web",
-  "edonahue/erich-lab",
-];
+const repositories = repositoryPolicies
+  .map(({ repository }) => repository)
+  .filter((repository) => isEnabledRepository(repository));
 
 /** Requests an ephemeral, per-run GitHub token with no write permissions. */
 export class VercelConnectGitHubTokenProvider implements GitHubTokenProvider {
-  async getToken(): Promise<string> {
-    return getToken(connector, {
+  private token?: Promise<string>;
+
+  constructor(private readonly requestToken: typeof getToken = getToken) {}
+
+  getToken(): Promise<string> {
+    return (this.token ??= this.requestToken(connector, {
       subject: { type: "app" },
       authorizationDetails: [
         {
           type: "github_app_installation",
           repositories,
-          permissions: ["contents:read"],
+          permissions: ["contents:read", "pull_requests:read"],
         },
       ],
-    });
+    }));
   }
 }
 

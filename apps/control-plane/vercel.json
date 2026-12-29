@@ -1,3 +1,5 @@
 {
+  "installCommand": "npm ci --prefix ../.. && npm ci",
+  "outputDirectory": "public",
   "crons": [{ "path": "/api/cron/daily", "schedule": "15 10 * * *" }]
 }
